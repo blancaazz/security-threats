@@ -1,0 +1,25 @@
+name: Guardar zip si es seguro
+on: push
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@master
+      - name: Run Snyk to check for vulnerabilities
+        uses: snyk/actions/node@master
+        continue-on-error: false
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          command: test
+          args: --all-projects
+      - name: Crear zip
+        uses: ihiroky/archive-action@v1
+        with:
+          root_dir: .
+          file_path: ${{ runner.temp }}/codigo-seguro.zip
+      - name: Guardar ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: codigo-seguro
+          path: ${{ runner.temp }}/codigo-seguro.zip
