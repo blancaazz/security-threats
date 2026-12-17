@@ -1,0 +1,40 @@
+version: 0.2
+env:
+  shell: bash
+phases:
+  install:
+    on-failure: ABORT
+    runtime-versions:
+      nodejs: 22
+    commands:
+      - npm install -g "snyk@$SNYK_CLI_VERSION"
+      - snyk --version
+  pre_build:
+    on-failure: ABORT
+    commands:
+      - test -f package-lock.json
+      - test -f server/package-lock.json
+      - test "${SIMULATE_FAILURE:-0}" != "1"
+      - snyk test --file=package.json --package-manager=npm --severity-threshold=high --dev --ignore-policy
+      - snyk test --file=server/package.json --package-manager=npm --severity-threshold=high --dev --ignore-policy
+      - unset SNYK_TOKEN
+  build:
+    on-failure: ABORT
+    commands:
+      - |
+        set -euo pipefail
+        test "$CODEBUILD_BUILD_SUCCEEDING" = 1
+        REGISTRY="$(cut -d / -f 1 <<< "$ECR_URI")"
+        BUILD_UUID="${CODEBUILD_BUILD_ID##*:}"
+        IMAGE_URI="$ECR_URI:pr3-$CODEBUILD_BUILD_NUMBER-$BUILD_UUID"
+        echo "Commit: $CODEBUILD_RESOLVED_SOURCE_VERSION"
+        echo "Image: $IMAGE_URI"
+        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" \
+          | docker login --username AWS --password-stdin "$REGISTRY"
+        docker build -t "$IMAGE_URI" .
+        docker push "$IMAGE_URI"
+        printf '[{"name":"security-threats","imageUri":"%s"}]\n' \
+          "$IMAGE_URI" > imagedefinitions.json
+artifacts:
+  files:
+    - imagedefinitions.json
